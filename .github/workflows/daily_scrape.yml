@@ -6,13 +6,20 @@ on:
     - cron: '30 4 * * *'
   workflow_dispatch: # Allows manual trigger for testing
 
+# Allow the workflow to commit the updated CSV back to the repository
+permissions:
+  contents: write
+
 jobs:
   scrape-and-update:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+        with:
+          # Use the default GITHUB_TOKEN so the commit step can push
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Python
         uses: actions/setup-python@v4
@@ -26,8 +33,22 @@ jobs:
       - name: Run Scraper
         run: python scripts/linkedin_scraper.py
 
+      # Commit the updated CSV back to the repo so the next run starts with
+      # fresh data and the deduplication logic in the scraper works correctly.
+      - name: Commit updated job data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/linkedin_jobs_india.csv
+          if git diff --staged --quiet; then
+            echo "No changes to commit — no new jobs were found."
+          else
+            git commit -m "chore: update job listings [skip ci]"
+            git push
+          fi
+
       - name: Run Ingestor
         env:
-          # You will set this secret in GitHub Settings
+          # Set DB_URL in GitHub Settings → Secrets and variables → Actions
           DB_URL: ${{ secrets.DB_URL }}
         run: python scripts/ingest_data.py
