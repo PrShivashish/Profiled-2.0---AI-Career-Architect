@@ -6,6 +6,8 @@ from .ats import ats_score
 
 SKILL_PATH = "data/skills_dict.txt"
 
+GENERIC_SOFT_SKILLS = {"communication", "problem solving", "testing", "design", "languages", "leadership", "management", "teamwork", "research", "writing", "analytical"}
+
 class JobRecommender:
     def __init__(self):
         print("Loading skills dictionary...")
@@ -13,8 +15,10 @@ class JobRecommender:
 
         print("Loading jobs from PostgreSQL...")
         self.jobs = load_jobs_df()
-        # Normalize columns
+        # Normalize columns first
         self.jobs.columns = [c.lower() for c in self.jobs.columns]
+        # Deduplicate jobs by title and company to avoid UI spam
+        self.jobs = self.jobs.drop_duplicates(subset=["title", "company"]).reset_index(drop=True)
         print(f"Loaded {len(self.jobs)} jobs.")
 
     def _load_skills(self):
@@ -43,7 +47,14 @@ class JobRecommender:
         overlap = set_c & set_j
         gap = set_j - set_c
         
-        skill_score = len(overlap) / len(set_j) if len(set_j) > 0 else 0.0
+        # Enforce a minimum complexity (baseline of 6 skills)
+        # This prevents jobs with 1 generic skill from scoring 100%
+        base_denom = max(len(set_j), 6)
+        
+        # Apply weights: technical skills are worth more than soft skills
+        weighted_overlap = sum(0.2 if s in GENERIC_SOFT_SKILLS else 1.0 for s in overlap)
+        
+        skill_score = weighted_overlap / base_denom if base_denom > 0 else 0.0
 
         # 2. TITLE MATCH
         title = str(job_row.get("title", "")).lower()
@@ -79,16 +90,33 @@ class JobRecommender:
                 domain_score = 1.0
 
         else:
-            # No domain selected? Fall back to basic title matching
-            generic_words = ["senior", "junior", "lead", "manager", "associate", "intern"]
-            title_keywords = [w for w in re.split(r'\W+', title) if w and w not in generic_words and len(w) > 2]
-            
-            matches = sum(1 for w in title_keywords if w in cv_text.lower())
-            domain_score = matches / len(title_keywords) if len(title_keywords) > 0 else 0.0
+            # No domain selected: score domain relevance by how many candidate skills
+            # appear in the job title — avoids false matches on raw CV text words
+            # e.g. a title "Data Scientist" matches skills "python", "machine learning"
+            generic_words = {"senior", "junior", "lead", "manager", "associate", "intern", "the", "and"}
+            title_words = [w for w in re.split(r'\W+', title) if w and w not in generic_words and len(w) > 2]
+
+            # Check how many candidate skills are mentioned in the title (direct relevance)
+            # Use regex boundaries to prevent "c" matching "active wear" or "design" matching "designer"
+            title_skill_hits = 0
+            for skill in candidate_skills:
+                if re.search(r"\b" + re.escape(skill) + r"\b", title):
+                    title_skill_hits += 1
+
+            # Also check if any title word appears in candidate skills (broader match)
+            title_word_hits = sum(1 for w in title_words if w in set(candidate_skills))
+
+            if title_skill_hits > 0:
+                domain_score = min(1.0, title_skill_hits * 0.5)  # Strong signal
+            elif title_word_hits > 0:
+                domain_score = min(0.6, title_word_hits * 0.3)   # Moderate signal
+            else:
+                domain_score = 0.0  # No title-skill alignment
 
         # 4. FINAL WEIGHTED SCORE
-        # Domain matching is king (70%), Skills are secondary (30%)
-        final_score = (domain_score * 0.7) + (skill_score * 0.3)
+        # Skills are primary (60%), Domain/title alignment is secondary (40%)
+        # This ensures candidates with strong skill profiles get ranked correctly
+        final_score = (skill_score * 0.6) + (domain_score * 0.4)
 
         return final_score, sorted(list(overlap)), sorted(list(gap))
 
@@ -101,7 +129,8 @@ class JobRecommender:
             score, overlap, gap = self.compute_match_score(cv_text, candidate_skills, row, domain)
             
             # Filter out garbage/rejected matches
-            if score > 0.01: 
+            # Require at least some skill overlap OR a minimum score threshold
+            if score > 0.05 and (len(overlap) > 0 or score > 0.15):
                 results.append({
                     "job_id": int(row.get("id", 0)),
                     "title": row.get("title", "Unknown Role"),
