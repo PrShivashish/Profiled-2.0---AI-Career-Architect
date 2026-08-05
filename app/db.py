@@ -6,10 +6,9 @@ from sqlalchemy.orm import sessionmaker
 # --- CHANGE 1: Get DATABASE_URL from environment (Render sets this automatically) ---
 # OLD: load_dotenv() + DB_URL = os.getenv("DB_URL")
 # NEW: Direct environment read with fallback for local dev
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",  # Render will set this
-    "postgresql://user:password@localhost:5432/hr_reco"  # Local fallback
-)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is not set")
 
 # --- CHANGE 2: Fix Render's postgres:// to postgresql:// (SQLAlchemy requirement) ---
 # Render PostgreSQL gives "postgres://" but SQLAlchemy needs "postgresql://"
