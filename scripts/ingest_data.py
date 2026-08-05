@@ -8,9 +8,9 @@ from pathlib import Path
 load_dotenv()
 
 # Database Configuration
-DB_URL = os.getenv("DB_URL")
+DB_URL = os.getenv("DATABASE_URL")
 if not DB_URL:
-    print("❌ ERROR: DB_URL not found in .env file")
+    raise RuntimeError("DATABASE_URL is not set")
     exit()
 
 # Setup Paths
