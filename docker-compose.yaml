@@ -7,7 +7,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DB_URL=postgresql+psycopg2://postgres:postgresql123@host.docker.internal:5432/hr_reco
+      - DB_URL=${DATABASE_URL}
 
   dashboard:
     build: ./dashboard
