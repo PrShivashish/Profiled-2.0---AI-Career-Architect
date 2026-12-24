@@ -1,4 +1,13 @@
 # 🔍 HR Job Matching & Skill Gap Analysis
+
+## Running a self-contained comparison
+
+Install the dependencies in requirements.txt and run `python -m streamlit run ui/dashboard.py` from this repository. For Render use `python -m streamlit run ui/dashboard.py --server.address 0.0.0.0 --server.port $PORT --server.headless true` and check `/_stcore/health`. A successful HTML response alone does not establish that uploads work.
+
+The default comparison runs on the Streamlit server against the archived India CSV without a second service. Use a redacted, text-based PDF of up to 12 pages and 4 MB. The shared matcher caches the job catalogue only. A job link can expire. The checklist reflects the rules in app/ats.py and cannot predict an employer's decision.
+
+For database-backed results, set API_URL to a trusted HTTPS /match endpoint. Users must opt in before extracted text is forwarded. Test the matcher with `python -m pytest -q tests` and check that a sample PDF containing Python and SQL returns listing-specific skill evidence.
+
 ![Python](https://img.shields.io/badge/Python-3.9+-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-blue?logo=postgresql)

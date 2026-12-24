@@ -24,3 +24,20 @@ def test_match_evidence():
         job = client.post("/match", json={"cv_text":"Python"}).json()["top_jobs"][0]
         assert job["evidence"] == {"matched":1, "listed":2, "coverage":0.5}
         assert job["gap_skills"] == ["sql"]
+
+
+def test_archived_catalog_without_database():
+    from app.catalog import snapshot
+    result = snapshot().compute("Skills: Python, SQL, Java, JavaScript, React", top_k=3)
+    assert len(result["top_jobs"]) == 3
+    for job in result["top_jobs"]:
+        assert job["job_id"] > 0
+        assert job["evidence"]["matched"] == len(job["overlap_skills"])
+
+
+def test_only_link_to_real_listing_hosts():
+    from app.catalog import listing_link
+    url = "https://in.linkedin.com/jobs/view/example"
+    assert listing_link(url) == url
+    assert listing_link("http://example.invalid/") == "#"
+    assert listing_link(None) == "#"
