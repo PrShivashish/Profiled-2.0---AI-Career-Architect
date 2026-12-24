@@ -18,6 +18,16 @@ This project builds an end-to-end system for:
 
 ---
 
+## What a match means
+
+A match reports the overlap between the job's listed skills and literal skills found in the input. Review the matched count, denominator and missing skills together. C++, C#, .NET and JavaScript require different boundaries from ordinary words. This score cannot establish candidate suitability.
+
+Run `python -m pytest -q tests/test_matching.py`. The API test uses a small job fixture to check coverage, absent skills and invalid requests. It does not contact a job board.
+
+**Before a wider release**
+
+Evaluate representative job descriptions with labelled skills. Measure missed synonyms and false positives before treating coverage as useful ranking evidence.
+
 ## 📁 Project Structure
 ```
 HR/

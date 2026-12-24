@@ -1,4 +1,5 @@
 import os
+from .skills import extract
 
 def load_skills_vocab():
     """Load the universal skills list to use for scoring."""
@@ -44,13 +45,8 @@ def ats_score(text: str) -> float:
 
     # 4. Universal Skill Density (The Fix)
     # Instead of hardcoded tech words, we check against the full skills database
-    skill_hits = 0
-    for skill in SKILLS_DB:
-        # Word boundary check is expensive, simple substring check is faster for scoring
-        if skill in t:
-            skill_hits += 1
-            
-    # Adjust thresholds based on finding ANY relevant skills
+    skill_hits = len(extract(t, SKILLS_DB))
+
     if skill_hits > 15: score += 0.25
     elif skill_hits > 10: score += 0.20
     elif skill_hits > 5: score += 0.15

@@ -1,20 +1,24 @@
 import re
 import pandas as pd
 from typing import List, Dict
-from .db import load_jobs_df
+from pathlib import Path
+from .skills import extract
 from .ats import ats_score
 
-SKILL_PATH = "data/skills_dict.txt"
+SKILL_PATH = Path(__file__).resolve().parents[1] / "data/skills_dict.txt"
 
 GENERIC_SOFT_SKILLS = {"communication", "problem solving", "testing", "design", "languages", "leadership", "management", "teamwork", "research", "writing", "analytical"}
 
 class JobRecommender:
-    def __init__(self):
+    def __init__(self, jobs=None):
         print("Loading skills dictionary...")
         self.skills_vocab = self._load_skills()
 
         print("Loading jobs from PostgreSQL...")
-        self.jobs = load_jobs_df()
+        if jobs is None:
+            from .db import load_jobs_df
+            jobs = load_jobs_df()
+        self.jobs = jobs.copy()
         # Normalize columns first
         self.jobs.columns = [c.lower() for c in self.jobs.columns]
         # Deduplicate jobs by title and company to avoid UI spam
@@ -30,16 +34,12 @@ class JobRecommender:
             return []
 
     def extract_skills(self, text: str) -> List[str]:
-        text_low = text.lower()
-        skills_found = []
-        for skill in sorted(self.skills_vocab, key=len, reverse=True):
-            if re.search(r"\b" + re.escape(skill) + r"\b", text_low):
-                skills_found.append(skill)
-        return sorted(list(set(skills_found)))
+        return sorted(extract(text, self.skills_vocab))
 
     def compute_match_score(self, cv_text, candidate_skills, job_row, user_domain=None):
         # 1. SKILL SCORE
-        skills_str = str(job_row.get("skills_required", ""))
+        raw = job_row.get("skills_required")
+        skills_str = "" if pd.isna(raw) else str(raw)
         job_skills = [s.strip().lower() for s in skills_str.split(";") if s.strip()]
         
         set_c = set(candidate_skills)
@@ -100,7 +100,7 @@ class JobRecommender:
             # Use regex boundaries to prevent "c" matching "active wear" or "design" matching "designer"
             title_skill_hits = 0
             for skill in candidate_skills:
-                if re.search(r"\b" + re.escape(skill) + r"\b", title):
+                if extract(title, [skill]):
                     title_skill_hits += 1
 
             # Also check if any title word appears in candidate skills (broader match)
@@ -139,7 +139,13 @@ class JobRecommender:
                     "url": row.get("url", "#"),
                     "fit_score": score,
                     "overlap_skills": overlap,
-                    "gap_skills": gap
+                    "gap_skills": gap,
+                    "evidence": {
+                        "matched": len(overlap),
+                        "listed": len(overlap) + len(gap),
+                        "coverage": round(len(overlap) / (len(overlap) + len(gap)), 4)
+                                    if overlap or gap else None,
+                    }
                 })
 
         top_jobs = sorted(results, key=lambda x: x["fit_score"], reverse=True)[:top_k]
