@@ -17,7 +17,7 @@ def test_match_evidence():
                               skills_required="python;SQL;SQL")])
     engine = JobRecommender(jobs)
     engine.skills_vocab = ["python", "sql"]
-    with patch("app.api.recommender", return_value=engine):
+    with patch("app.api.recommender", return_value=(engine, "database")):
         client = TestClient(app)
         for payload in [{"cv_text":" "},{"cv_text":"Python","top_k":-2}]:
             assert client.post("/match", json=payload).status_code == 422
@@ -41,3 +41,42 @@ def test_only_link_to_real_listing_hosts():
     assert listing_link(url) == url
     assert listing_link("http://example.invalid/") == "#"
     assert listing_link(None) == "#"
+
+
+
+def test_configured_outage_is_labelled_and_database_recovers(monkeypatch):
+    from app import api
+    from sqlalchemy.exc import OperationalError
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://example.invalid/demo")
+    monkeypatch.setattr(api, "catalog", api.Catalog())
+    clock = SimpleNamespace(monotonic=lambda: 100.0)
+    monkeypatch.setattr(api, "time", clock)
+    online = JobRecommender(pd.DataFrame([dict(id=5, title="Python dev",
+                            company="Example", skills_required="python;sql")]))
+    failure = OperationalError(None, None, Exception("private database error"))
+    client = TestClient(app)
+    with patch("app.api.JobRecommender", side_effect=[failure, online]) as loader:
+        for skill in ["Python", "SQL"]:
+            result = client.post("/match", json={"cv_text": skill})
+            assert result.status_code == 200
+            assert result.headers["Cache-Control"] == "no-store"
+            assert result.json()["catalog_source"] == "archive"
+            assert "private database error" not in result.text
+            assert skill.lower() in result.json()["candidate_skills"]
+        assert loader.call_count == 1
+        clock.monotonic = lambda: 161.0
+        result = client.post("/match", json={"cv_text": "Python SQL"})
+        assert result.json()["catalog_source"] == "database"
+        assert result.json()["top_jobs"][0]["company"] == "Example"
+
+
+def test_missing_dsn_uses_labelled_snapshot(monkeypatch):
+    from app import api
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(api, "catalog", api.Catalog())
+    result = TestClient(app).post("/match", json={"cv_text": "Python SQL"})
+    assert result.status_code == 200
+    assert result.json()["catalog_source"] == "archive"
+    assert result.json()["top_jobs"]

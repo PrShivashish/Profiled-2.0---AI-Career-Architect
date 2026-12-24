@@ -16,7 +16,7 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 # --- UNCHANGED: Create engine ---
-engine = create_engine(DATABASE_URL)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5})
 
 # --- CHANGE 3: Add SessionLocal for better connection management ---
 SessionLocal = sessionmaker(bind=engine)

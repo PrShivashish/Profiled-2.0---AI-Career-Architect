@@ -306,6 +306,8 @@ else:
                     if res.status_code != 200:
                         raise requests.RequestException()
                     data = res.json()
+                    if data.get("catalog_source") == "archive":
+                        st.warning("The job database is unavailable. Results use archived listings that may have closed.")
                 else:
                     data = snapshot().compute(cv_text, top_k=top_k, domain=domain)
                 for job in data["top_jobs"]:

@@ -14,8 +14,8 @@ class JobRecommender:
         print("Loading skills dictionary...")
         self.skills_vocab = self._load_skills()
 
-        print("Loading jobs from PostgreSQL...")
         if jobs is None:
+            print("Loading jobs from PostgreSQL...")
             from .db import load_jobs_df
             jobs = load_jobs_df()
         self.jobs = jobs.copy()

@@ -6,6 +6,8 @@ Install the dependencies in requirements.txt and run `python -m streamlit run ui
 
 The default comparison runs on the Streamlit server against the archived India CSV without a second service. Use a redacted, text-based PDF of up to 12 pages and 4 MB. The shared matcher caches the job catalogue only. A job link can expire. The checklist reflects the rules in app/ats.py and cannot predict an employer's decision.
 
+Launch the API with `python -m uvicorn app.api:app --host 0.0.0.0 --port $PORT`. The /match response identifies catalog_source as database or archive. The API caches job listings for 15 minutes and retries a missing or unreachable PostgreSQL service on the next request after 60 seconds. The health endpoint checks the process. Verify the source field before treating results as database-backed.
+
 For database-backed results, set API_URL to a trusted HTTPS /match endpoint. Users must opt in before extracted text is forwarded. Test the matcher with `python -m pytest -q tests` and check that a sample PDF containing Python and SQL returns listing-specific skill evidence.
 
 ![Python](https://img.shields.io/badge/Python-3.9+-blue?logo=python)
