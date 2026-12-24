@@ -169,34 +169,14 @@ def extract_pdf(file):
 
 
 def build_strengths_weaknesses(data):
-    skills = data["candidate_skills"]
-    ats = data["ats_score"]
-    strengths = []
-    weaknesses = []
-
-
-    # Logic (English)
-    if ats > 0.75: strengths.append("Several common CV sections and keywords were detected.")
-    elif ats > 0.50: strengths.append("Some common CV sections and keywords were detected.")
-    else: weaknesses.append("Check section headings and whether the PDF contains readable text.")
-
-
-    if len(skills) >= 10: strengths.append(f"Detected {len(skills)} technical skills.")
-    elif len(skills) < 5: weaknesses.append("Skill section appears sparse.")
-
-
-    top_job = data["top_jobs"][0] if data["top_jobs"] else None
-    if top_job:
-        if len(top_job["overlap_skills"]) >= 3: strengths.append("Strong alignment with top market roles.")
-        if len(top_job["gap_skills"]) > 5: weaknesses.append("Significant skill gaps for target roles.")
-
-
-    return strengths, weaknesses
+    checks = data["checks"]
+    return ([c["label"] for c in checks if c["detected"]],
+            ["Check " + c["label"].lower() for c in checks if not c["detected"]])
 
 
 # --- SIDEBAR CONFIGURATION (Structured & Clean) ---
 with st.sidebar:
-    st.caption("Checklist scores use simple rules. Employers may assess your CV differently.")
+    st.caption("ATS readiness checks your extracted text. It does not predict an employer score.")
     st.markdown("""
         <h2 style='text-align: left; margin-top: -10px; background: -webkit-linear-gradient(0deg, #c084fc, #6366f1); -webkit-background-clip: text; -webkit-text-fill-color: transparent;'>
             Profiled - AI Career Architect
@@ -209,7 +189,7 @@ with st.sidebar:
     st.markdown("### 1️⃣ Upload Resume")
     use_api = False
     if API_URL:
-        use_api = st.checkbox("Send extracted text to the configured matching service")
+        use_api = st.checkbox("Send CV text and optional job description to the matching service")
     if not use_api:
         st.caption("Your PDF is matched on this server. India listings are refreshed daily from employer job boards.")
     st.caption("Use a redacted, text-based PDF up to 4 MB and 12 pages.")
@@ -228,6 +208,10 @@ with st.sidebar:
         "Science & Healthcare (Food/Bio)"
     ]
     selected_domain = st.selectbox("Target Industry", domain_options)
+    level = st.selectbox("Career level", ["auto", "early", "all"],
+                         format_func=lambda v: {"auto": "Detect student or fresher wording", "early": "Early career", "all": "All levels"}[v])
+    jd = st.text_area("Compare a specific job description (optional)", max_chars=20000,
+                      help="Compare the skills in your CV with text you paste here. Remove personal details first.")
 
     st.markdown("### ⚙️ Preferences")
     top_k = st.slider("Number of Job Recommendations", 1, 10, 5)
@@ -289,37 +273,27 @@ else:
             try:
                 cv_text = extract_pdf(BytesIO(uploaded.read()))
 
-                # Map dropdown selection to backend keywords
-                domain_map = {
-                    "General (Auto-Detect)": None,
-                    "Software & IT": "Software Web Developer",
-                    "Data Science & AI": "Data Scientist Analyst AI",
-                    "Core Engineering (Electrical/Mech/Civil)": "Engineer Electrical Mechanical Civil",
-                    "Business & Management": "Manager Business Analyst HR",
-                    "Finance & Commerce": "Finance Accountant",
-                    "Creative & Design": "Designer Graphic UI",
-                    "Science & Healthcare (Food/Bio)": "Food Technologist Bio Science"
-                }
-
-                domain = domain_map.get(selected_domain)
+                domain = [None, "software", "data", "core", "business", "finance", "design", "science"][domain_options.index(selected_domain)]
                 if use_api:
                     res = requests.post(API_URL, json={
-                        "cv_text": cv_text, "top_k": top_k, "domain": domain
+                        "cv_text": cv_text, "top_k": top_k, "domain": domain, "level": level, "job_description": jd
                     }, timeout=(5, 25), allow_redirects=False)
                     if res.status_code != 200:
                         raise requests.RequestException()
                     data = res.json()
                     if data.get("catalog_source") == "archive":
-                        st.warning("Daily updates are unavailable. These archived listings may have closed.")
+                        st.warning("Daily updates are unavailable. Job recommendations are paused until the catalogue returns.")
                 else:
                     engine = daily.get()
                     if engine is None:
-                        st.warning("Daily updates are unavailable. These archived listings may have closed.")
+                        st.warning("Daily updates are unavailable. Job recommendations are paused until the catalogue returns.")
                         engine = snapshot()
-                    data = engine.compute(cv_text, top_k=top_k, domain=domain)
+                    data = engine.compute(cv_text, top_k=top_k, domain=domain, level=level, job_description=jd)
                     data["freshness"] = getattr(engine, "freshness", {})
                 if data.get("catalog_source") == "database":
-                    st.warning("Daily updates are unavailable. These older database listings may have closed.")
+                    st.warning("Daily updates are unavailable. Older listings are hidden.")
+                if not data.get("freshness"):
+                    data["top_jobs"] = []
                 fresh = data.get("freshness")
                 if fresh:
                     checked = timestamp(fresh["updated"]).astimezone(timezone(timedelta(hours=5, minutes=30)))
@@ -339,17 +313,32 @@ else:
                 # HEADER
                 st.markdown("## 🚀 Analysis Report")
 
+                if data.get("early_career"):
+                    st.caption("Early career filter on. Senior titles and detected experience requirements above two years are excluded. Check the employer page for other requirements.")
+                if jd.strip():
+                    comparison = data["job_comparison"]
+                    st.subheader("Your job description")
+                    if comparison["coverage"] is None:
+                        st.info("No specific skills recognised in this description. No score assigned.")
+                    else:
+                        st.metric("Listed skill coverage", f"{comparison['coverage']:.0%}")
+                        st.text("Found in your CV: " + (", ".join(comparison["matched"]) or "None"))
+                        st.text("Not detected: " + (", ".join(comparison["missing"]) or "None"))
+                with st.expander("How these scores work"):
+                    st.write("ATS readiness checks the extracted text against nine rules. A missed item may be a PDF extraction issue. Skills are compared separately. Listing scores weight skill coverage by how uncommon a term is across the catalogue (80%) and the number of matching skills up to four (20%). Optional and required skills can both appear.")
+                    for item in data["checks"]:
+                        st.text(f"{item['points'] if item['detected'] else 0}/{item['points']}  {item['label']}")
                 # METRICS ROW
                 m1, m2, m3 = st.columns([1.2, 2, 1.2])
 
                 with m1:
                     # ATS Gauge - Updated Colors (Vibrant)
-                    ats_val = int(data['ats_score'] * 100)
+                    ats_val = round(data['ats_score'] * 100)
                     bar_color = "#34d399" if ats_val > 70 else "#fbbf24" if ats_val > 50 else "#f472b6"
 
                     st.markdown(f"""
                     <div class="glass-card" style="text-align: center; padding: 30px; height: 100%;">
-                        <h4 style="margin-bottom: 15px; color: #CBD5E1;">CV checklist</h4>
+                        <h4 style="margin-bottom: 15px; color: #CBD5E1;">ATS readiness</h4>
                         <div style="
                             width: 130px; height: 130px; border-radius: 50%;
                             background: conic-gradient({bar_color} {ats_val * 3.6}deg, rgba(255,255,255,0.1) 0deg);
@@ -412,7 +401,7 @@ else:
                 st.markdown(f"#### 🎯 Top Matches: {selected_domain}")
 
                 if not data["top_jobs"]:
-                    st.info("No matches found. Try updating the database or selecting a different domain.")
+                    st.info("No matches found with enough evidence. Check your filters and the extracted text.")
 
                 for job in data["top_jobs"]:
                     score = int(job['fit_score'] * 100)
@@ -439,6 +428,7 @@ else:
                                 <div>
                                     <h3 style="margin: 0; color: #3B82F6;">{job['title']}</h3>
                                     <p style="margin: 4px 0; font-weight: 600; color: #E2E8F0;">{job['company']}</p>
+                        <p>{len(job['overlap_skills'])} of {job['evidence']['listed']} specific skills detected{' | Experience mentioned: ' + str(int(job['experience'])) + '+ years' if job.get('experience') else ''}</p>
                                     <p style="margin: 0; font-size: 0.9rem; color: #94A3B8;">📍 {job['location']}{' | Last seen ' + seen if seen else ''}</p>
                                 </div>
                                 <div style="text-align: right;">
@@ -462,7 +452,7 @@ else:
 
 
             except requests.RequestException:
-                st.error("The matching service is unavailable. Clear the service checkbox to use the archived sample.")
+                st.error("The matching service is unavailable. Clear the service checkbox to compare on this server.")
             except Exception:
                 st.error("Unable to analyse this document. Try a smaller, unlocked PDF with selectable text.")
 

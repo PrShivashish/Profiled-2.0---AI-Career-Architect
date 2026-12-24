@@ -25,6 +25,7 @@ jobs = sa.Table(
     *(sa.Column(field, sa.Text, nullable=False) for field in
       ("title", "company", "location", "url", "skills_required", "deadline",
        "first_seen", "last_seen")),
+    sa.Column("experience", sa.Integer, nullable=False, server_default="0"),
     sa.Column("misses", sa.Integer, nullable=False),
     sa.Column("last_missing_day", sa.String),
     sa.UniqueConstraint("board", "external_id"),
@@ -86,6 +87,8 @@ def collect(now):
 def write(engine, boards, now):
     with engine.begin() as conn:
         metadata.create_all(conn)
+        if "experience" not in {col["name"] for col in sa.inspect(conn).get_columns("profiled_jobs")}:
+            conn.execute(sa.text("ALTER TABLE profiled_jobs ADD COLUMN experience INTEGER NOT NULL DEFAULT 0"))
         stats = refresh(conn, boards, now)
         rows = publishable(conn, now)
         if not any(r["misses"] == 0 for r in rows):

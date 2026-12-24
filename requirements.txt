@@ -6,10 +6,8 @@ numpy
 sqlalchemy
 psycopg2-binary
 python-dotenv
-sentence-transformers
 streamlit==1.56.0
 httpx
 pypdf
 requests
-datasets
 beautifulsoup4

@@ -9,7 +9,7 @@ from app.skills import extract
 def test_punctuation_and_substrings():
     assert extract("C++, C# and .NET. JavaScript, Node.js, Chair.", [
         "c", "c++", "c#", ".net", "java", "node.js", "ai", "r", "js"
-    ]) == {"c++", "c#", ".net", "node.js"}
+    ]) == {"c++", "c#", ".net", "nodejs"}
 
 
 def test_match_evidence():
@@ -17,7 +17,7 @@ def test_match_evidence():
                               skills_required="python;SQL;SQL")])
     engine = JobRecommender(jobs)
     engine.skills_vocab = ["python", "sql"]
-    with patch("app.api.recommender", return_value=(engine, "database")):
+    with patch("app.api.recommender", return_value=(engine, "daily")):
         client = TestClient(app)
         for payload in [{"cv_text":" "},{"cv_text":"Python","top_k":-2}]:
             assert client.post("/match", json=payload).status_code == 422
@@ -46,6 +46,7 @@ def test_only_link_to_real_listing_hosts():
 
 def test_configured_outage_is_labelled_and_database_recovers(monkeypatch):
     from app import api
+    monkeypatch.setenv("PROFILED_ENABLE_LEGACY_RESULTS", "1")
     monkeypatch.setattr(api.daily, "get", lambda: None)
     from sqlalchemy.exc import OperationalError
     from types import SimpleNamespace
@@ -75,6 +76,7 @@ def test_configured_outage_is_labelled_and_database_recovers(monkeypatch):
 
 def test_missing_dsn_uses_labelled_snapshot(monkeypatch):
     from app import api
+    monkeypatch.setenv("PROFILED_ENABLE_LEGACY_RESULTS", "1")
     monkeypatch.setattr(api.daily, "get", lambda: None)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(api, "catalog", api.Catalog())

@@ -76,7 +76,8 @@ def test_daily_feed_cache_and_api_evidence(monkeypatch):
         assert client.get("/catalog").json()["count"] == 2
         result = client.post("/match", json={"cv_text": "Python SQL"}).json()
         assert result["catalog_source"] == "daily"
-        assert len(result["top_jobs"]) == 2
+        # Same employer, title and city collapse to one card, both IDs remain indexed.
+        assert len(result["top_jobs"]) == 1
         assert result["top_jobs"][0]["last_seen"] == now.isoformat()
         fetch.assert_called_once_with()
         cache.until = 0

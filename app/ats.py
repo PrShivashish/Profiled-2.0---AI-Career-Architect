@@ -1,70 +1,32 @@
-import os
-from .skills import extract
+"""Explainable text readiness. No inferred employer thresholds or keyword-count bonus."""
+import re
+from .skills import normalize
 
-def load_skills_vocab():
-    """Load the universal skills list to use for scoring."""
-    # Assuming the file is at project_root/data/skills_dict.txt
-    # and this file is at project_root/app/ats.py
-    path = os.path.join(os.path.dirname(__file__), "..", "data", "skills_dict.txt")
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return set(s.strip().lower() for s in f if s.strip())
-    except Exception:
-        return set()
+ACTION = re.compile(r"\b(?:built|developed|maintained|created|designed|delivered|reduced|led|implemented|"
+                    r"resolved|managed|supported|automated|tested|increased|improved|trained|launched|"
+                    r"analysed|analyzed|reconciled|planned|coordinated|wrote|deployed|optimised|optimized)\b", re.I)
 
-# Load once at module level
-SKILLS_DB = load_skills_vocab()
 
-def ats_score(text: str) -> float:
-    t = text.lower()
-    score = 0.0
+def checklist(text):
+    raw = normalize(text)
+    def heading(names):
+        return bool(re.search(r"(?im)^\s*(?:[•#*-]\s*)?(?:" + names + r")\s*(?:$|:|\||[-–—])", raw))
 
-    # 1. Length Check (Ideal: 1000–3000 chars)
-    length = len(t)
-    if length > 2800: score += 0.20
-    elif length > 1800: score += 0.20
-    elif length > 900: score += 0.15
-    elif length > 500: score += 0.10
-    else: score += 0.05
-
-    # 2. Essential Sections
-    sections = ["experience", "education", "skills", "projects", "certifications", "summary", "objective"]
-    hits = sum(1 for s in sections if s in t)
-    score += min(0.20, hits * 0.05)
-
-    # 3. Action Verbs (Leadership & Initiative)
-    action_verbs = [
-        "led", "managed", "developed", "designed", "implemented", "created",
-        "analyzed", "optimized", "achieved", "improved", "collaborated",
-        "coordinated", "established", "negotiated", "supervised", "trained"
+    phone = re.search(r"(?<!\d)(?:\+?\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\d)|(?<!\d)(?:\+91[ -]?)?\d{5}[ -]\d{5}(?!\d)", raw)
+    evidence = [line for line in raw.splitlines() if ACTION.search(line) and len(line.split()) >= 5]
+    checks = [
+        ("Email address", 10, bool(re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-zA-Z]{2,}\b", raw))),
+        ("Phone number", 5, bool(phone)),
+        ("Education heading", 10, heading(r"education(?:al qualifications)?|academic background|academics")),
+        ("Skills heading", 10, heading(r"(?:technical |core |key |professional )?skills(?: and tools)?|technologies")),
+        ("Projects or experience heading", 15, heading(r"(?:(?:professional|work|relevant|freelance|selected|technical|personal|academic) )?(?:experience|projects|employment|internships)(?: and projects)?")),
+        ("Dated work or education", 10, bool(re.search(r"\b(?:19|20)\d{2}\s*[-–—/]\s*(?:present|current|(?:19|20)\d{2})\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}\b", raw, re.I))),
+        ("A concrete contribution", 15, bool(evidence)),
+        ("Scale or outcome in a contribution", 10, any(re.search(r"\b\d+(?:\.\d+)?(?:%|\+?\s+(?:users|hours|minutes|clients|items|jobs|requests|records|projects|rows|teams|reports|people|students|tests|days|applications)\b)", line, re.I) for line in evidence)),
+        ("Readable extracted text", 15, len(re.findall(r"\b\w{2,}\b", raw)) >= 60 and raw.count("\ufffd") < 3 and len(raw.splitlines()) >= 4),
     ]
-    verb_hits = sum(1 for v in action_verbs if v in t)
-    if verb_hits > 10: score += 0.15
-    elif verb_hits > 5: score += 0.10
-    elif verb_hits > 2: score += 0.05
+    return [dict(label=label, points=weight, detected=ok) for label, weight, ok in checks]
 
-    # 4. Universal Skill Density (The Fix)
-    # Instead of hardcoded tech words, we check against the full skills database
-    skill_hits = len(extract(t, SKILLS_DB))
 
-    if skill_hits > 15: score += 0.25
-    elif skill_hits > 10: score += 0.20
-    elif skill_hits > 5: score += 0.15
-    elif skill_hits > 2: score += 0.05
-
-    # 5. Formatting (Bullet Points)
-    bullets = t.count("•") + t.count("- ") + t.count("* ") + t.count("➢")
-    if bullets > 15: score += 0.10
-    elif bullets > 5: score += 0.05
-
-    # 6. Contact Info Check (Bonus)
-    if "@" in t and any(x in t for x in [".com", ".in", ".org"]):
-        score += 0.05
-    if any(c.isdigit() for c in t): # Crude phone check
-        score += 0.05
-
-    # 7. Penalties (Formatting Noise)
-    noise = t.count("====") + t.count("****") + t.count("____")
-    if noise > 5: score -= 0.10
-
-    return max(0.0, min(1.0, score))
+def ats_score(text):
+    return sum(item["points"] for item in checklist(text) if item["detected"]) / 100
