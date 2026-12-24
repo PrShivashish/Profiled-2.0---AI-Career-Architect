@@ -1,33 +1,56 @@
 name: Daily Job Scraper
-
 on:
   schedule:
-    # Runs at 04:30 UTC which is 10:00 AM IST
-    - cron: '30 4 * * *'
-  workflow_dispatch: # Allows manual trigger for testing
+    - cron: '30 4 * * *'  # 10:00 IST
+  workflow_dispatch:
+
+concurrency:
+  group: profiled-job-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
-  scrape-and-update:
+  refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v6
         with:
-          python-version: '3.10'
-
-      - name: Install dependencies
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Restore the last complete database
         run: |
-          pip install -r requirements.txt
-
-      - name: Run Scraper
-        run: python scripts/linkedin_scraper.py
-
-      - name: Run Ingestor
+          set -euo pipefail
+          ref=$(git ls-remote origin refs/heads/job-data)
+          if [[ -n "$ref" ]]; then
+            git fetch --depth=1 origin refs/heads/job-data:refs/remotes/origin/job-data
+            git show origin/job-data:jobs.sqlite3 > jobs.sqlite3
+            test -s jobs.sqlite3
+            python -c "import sqlite3; db=sqlite3.connect('jobs.sqlite3'); assert db.execute('pragma integrity_check').fetchone()==('ok',); assert db.execute('select count(*) from profiled_jobs').fetchone()[0]>0"
+          fi
+      - name: Fetch and reconcile public India listings
+        run: |
+          python -m pip install 'requests>=2.32.5,<3' 'beautifulsoup4>=4.13,<5' 'SQLAlchemy>=2.0.40,<2.1'
+          python scripts/ingest_data.py
+          python -c "import json,pathlib; p=pathlib.Path('jobs.json'); assert p.stat().st_size < 8000000; assert any(not r['misses'] for r in json.loads(p.read_bytes())['jobs'])"
+      - name: Publish only the catalogue and database in one fast-forward
         env:
-          # You will set this secret in GitHub Settings
-          DB_URL: ${{ secrets.DB_URL }}
-        run: python scripts/ingest_data.py
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/catalog.index"
+          git read-tree --empty
+          git add -f -- jobs.sqlite3 jobs.json
+          parent=()
+          if git show-ref --verify --quiet refs/remotes/origin/job-data; then
+            parent=(-p origin/job-data)
+          fi
+          commit=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Refresh public India listings $(date -u +%FT%TZ)")
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$commit:refs/heads/job-data"

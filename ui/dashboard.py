@@ -6,6 +6,9 @@ ROOT = str(Path(__file__).resolve().parents[1])
 if ROOT not in sys.path[:1]:
     sys.path.insert(0, ROOT)
 from app.catalog import snapshot, listing_link
+from app.current import daily
+from app.boards import timestamp
+from datetime import timedelta, timezone
 import os  # ← CHANGE 1: Added for environment variable reading
 import streamlit as st
 import pandas as pd
@@ -208,7 +211,7 @@ with st.sidebar:
     if API_URL:
         use_api = st.checkbox("Send extracted text to the configured matching service")
     if not use_api:
-        st.caption("This server compares your PDF with an archived job sample. Listings may have closed.")
+        st.caption("Your PDF is matched on this server. India listings are refreshed daily from employer job boards.")
     st.caption("Use a redacted, text-based PDF up to 4 MB and 12 pages.")
     uploaded = st.file_uploader("Upload PDF", type=["pdf"], label_visibility="collapsed")
 
@@ -307,9 +310,23 @@ else:
                         raise requests.RequestException()
                     data = res.json()
                     if data.get("catalog_source") == "archive":
-                        st.warning("The job database is unavailable. Results use archived listings that may have closed.")
+                        st.warning("Daily updates are unavailable. These archived listings may have closed.")
                 else:
-                    data = snapshot().compute(cv_text, top_k=top_k, domain=domain)
+                    engine = daily.get()
+                    if engine is None:
+                        st.warning("Daily updates are unavailable. These archived listings may have closed.")
+                        engine = snapshot()
+                    data = engine.compute(cv_text, top_k=top_k, domain=domain)
+                    data["freshness"] = getattr(engine, "freshness", {})
+                if data.get("catalog_source") == "database":
+                    st.warning("Daily updates are unavailable. These older database listings may have closed.")
+                fresh = data.get("freshness")
+                if fresh:
+                    checked = timestamp(fresh["updated"]).astimezone(timezone(timedelta(hours=5, minutes=30)))
+                    st.caption(f"{fresh['count']} India listings | Last refresh {checked:%d %b %Y, %I:%M %p} IST | "
+                               f"{fresh['checked']} of {fresh['total']} boards checked")
+                    if fresh['delayed'] or fresh['checked'] < fresh['total']:
+                        st.warning("Some updates are delayed. Check each listing on the employer's website.")
                 for job in data["top_jobs"]:
                     job["url"] = escape(listing_link(job.get("url")))
                     for field in ("title", "company", "location"):
@@ -408,11 +425,12 @@ else:
                     gap_html = "".join([f'<span style="color:#EF4444; background:rgba(239, 68, 68, 0.1); padding:2px 8px; border-radius:12px; font-size:0.75rem; margin-right:4px;">{s}</span>' for s in job['gap_skills'][:5]])
 
                     # --- CHANGE 4: Added safety check for missing job URLs ---
+                    seen = escape(str(job.get("last_seen") or "")[:10])
                     job_url = job.get('url', '#')  # ← Prevents error if URL is missing
                     if job_url == '#':
                         apply_link_html = '<span style="color: #64748B; font-size: 0.9rem;">URL not available</span>'
                     else:
-                        apply_link_html = f'<a href="{job_url}" target="_blank" style="text-decoration: none; color: #3B82F6; font-size: 0.9rem;">View listing ↗</a>'
+                        apply_link_html = f'<a href="{job_url}" target="_blank" rel="noopener noreferrer" style="text-decoration: none; color: #3B82F6; font-size: 0.9rem;">View listing ↗</a>'
 
                     with st.container():
                         st.markdown(f"""
@@ -421,7 +439,7 @@ else:
                                 <div>
                                     <h3 style="margin: 0; color: #3B82F6;">{job['title']}</h3>
                                     <p style="margin: 4px 0; font-weight: 600; color: #E2E8F0;">{job['company']}</p>
-                                    <p style="margin: 0; font-size: 0.9rem; color: #94A3B8;">📍 {job['location']}</p>
+                                    <p style="margin: 0; font-size: 0.9rem; color: #94A3B8;">📍 {job['location']}{' | Last seen ' + seen if seen else ''}</p>
                                 </div>
                                 <div style="text-align: right;">
                                     <div style="font-size: 1.5rem; font-weight: 800; color: #10B981;">{score}% Match</div>

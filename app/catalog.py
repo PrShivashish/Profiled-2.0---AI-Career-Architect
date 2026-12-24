@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import pandas as pd
 
 from .main import JobRecommender
+from .boards import BOARDS, valid_link
 
 
 @lru_cache(maxsize=1)
@@ -18,6 +19,8 @@ def snapshot():
 
 def listing_link(value):
     try:
+        if any(valid_link(board, value) for board in BOARDS):
+            return value
         url = urlsplit(str(value))
         if (url.scheme == "https" and url.hostname in
                 {"linkedin.com", "www.linkedin.com", "in.linkedin.com"}

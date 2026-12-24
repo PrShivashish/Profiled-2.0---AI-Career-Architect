@@ -46,6 +46,7 @@ def test_only_link_to_real_listing_hosts():
 
 def test_configured_outage_is_labelled_and_database_recovers(monkeypatch):
     from app import api
+    monkeypatch.setattr(api.daily, "get", lambda: None)
     from sqlalchemy.exc import OperationalError
     from types import SimpleNamespace
 
@@ -74,6 +75,7 @@ def test_configured_outage_is_labelled_and_database_recovers(monkeypatch):
 
 def test_missing_dsn_uses_labelled_snapshot(monkeypatch):
     from app import api
+    monkeypatch.setattr(api.daily, "get", lambda: None)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(api, "catalog", api.Catalog())
     result = TestClient(app).post("/match", json={"cv_text": "Python SQL"})

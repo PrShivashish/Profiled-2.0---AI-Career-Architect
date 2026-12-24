@@ -21,8 +21,9 @@ class JobRecommender:
         self.jobs = jobs.copy()
         # Normalize columns first
         self.jobs.columns = [c.lower() for c in self.jobs.columns]
-        # Deduplicate jobs by title and company to avoid UI spam
-        self.jobs = self.jobs.drop_duplicates(subset=["title", "company"]).reset_index(drop=True)
+        # Different openings may share a title and company.
+        identity = ["board", "external_id"] if "board" in self.jobs else ["title", "company"]
+        self.jobs = self.jobs.drop_duplicates(subset=identity).reset_index(drop=True)
         print(f"Loaded {len(self.jobs)} jobs.")
 
     def _load_skills(self):
@@ -133,6 +134,8 @@ class JobRecommender:
             if score > 0.05 and (len(overlap) > 0 or score > 0.15):
                 results.append({
                     "job_id": int(row.get("id", 0)),
+                    "first_seen": row.get("first_seen", ""),
+                    "last_seen": row.get("last_seen", ""),
                     "title": row.get("title", "Unknown Role"),
                     "company": row.get("company", "Unknown Company"),
                     "location": row.get("location", "India"),

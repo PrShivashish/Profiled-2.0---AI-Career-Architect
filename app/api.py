@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
 
 from .catalog import snapshot
+from .current import daily
 from .main import JobRecommender
 
 app = FastAPI(title="Profiled API")
@@ -44,7 +45,8 @@ catalog = Catalog()
 
 
 def recommender():
-    return catalog.get()
+    engine = daily.get()
+    return (engine, "daily") if engine is not None else catalog.get()
 
 
 class MatchRequest(BaseModel):
@@ -56,9 +58,16 @@ class MatchRequest(BaseModel):
 def health():
     return {"status": "ok"}
 
+
+@app.get("/catalog")
+def catalogue():
+    engine, source = recommender()
+    return {"catalog_source": source, "count": len(engine.jobs),
+            **getattr(engine, "freshness", {})}
+
 @app.post("/match")
 def match(req: MatchRequest, response: Response):
     engine, source = recommender()
     result = engine.compute(req.cv_text, top_k=req.top_k, domain=req.domain)
     response.headers["Cache-Control"] = "no-store"
-    return {**result, "catalog_source": source}
+    return {**result, "catalog_source": source, "freshness": getattr(engine, "freshness", {})}

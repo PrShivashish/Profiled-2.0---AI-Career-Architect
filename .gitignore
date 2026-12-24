@@ -5,4 +5,7 @@ __pycache__/
 .venv/
 venv/
 *.log
+/jobs.json
+/jobs.tmp
+/jobs.sqlite3*
 .DS_Store
