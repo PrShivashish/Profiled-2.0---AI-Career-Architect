@@ -1,3 +1,21 @@
+<!-- project-guide -->
+# Profiled 2.0 · Job matching
+
+[**Open live project**](https://profiled-2-0-ai-career-architect.onrender.com/) · [Project notes](https://prshivashish.github.io/Profiled-2.0---AI-Career-Architect/) · [Browse source](https://github.com/PrShivashish/Profiled-2.0---AI-Career-Architect/tree/main) · [Commit history](https://github.com/PrShivashish/Profiled-2.0---AI-Career-Architect/commits/main/)
+
+Try a fictional résumé. Compare a suggested role with its source listing and check the listing date. The data, matching logic and refresh scripts can be reviewed independently.
+
+<details>
+<summary><strong>Follow the implementation</strong></summary>
+
+[ui](./ui) → [app](./app) → [scripts](./scripts) → [tests](./tests)
+
+</details>
+
+<!-- /project-guide -->
+
+---
+
 # Profiled 2.0 | India job matching
 
 [Compare a CV](https://profiled-2-0-ai-career-architect.onrender.com/) | [Catalogue status](https://profiled-2-0-api.onrender.com/catalog) | [Refresh history](https://github.com/PrShivashish/Profiled-2.0---AI-Career-Architect/actions/workflows/daily_scrape.yml)
